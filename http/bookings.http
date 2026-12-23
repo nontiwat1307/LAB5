@@ -1,0 +1,226 @@
+@host = http://localhost:3000/v1
+
+# หมายเหตุ: ข้อมูลอยู่ในหน่วยความจำ ควรรีสตาร์ทเซิร์ฟเวอร์ก่อนทดสอบทั้งไฟล์ (id ที่สร้างใหม่จะเริ่มที่ 11)
+# ทุก 400 จาก @Body()/@Query() มีรูปแบบ { statusCode, message, errors: [{ field, message }] }
+
+### ---------- กรณีสำเร็จ ----------
+
+### 1. อ่านรายการหน้าแรก หน้าละ 3 รายการ ต้องได้รหัส 200 (meta = { page: 1, limit: 3, total: 10, totalPages: 4 })
+GET {{host}}/bookings?page=1&limit=3
+
+### 2. ไม่ส่ง page/limit ต้องได้รหัส 200 และใช้ค่าเริ่มต้น (meta.page = 1, meta.limit = 10)
+GET {{host}}/bookings
+
+### 3. กรอง room และ date พร้อมกัน ต้องได้รหัส 200 (R301 วันที่ 2026-12-01 -> รหัส 1, 10)
+GET {{host}}/bookings?room=R301&date=2026-12-01
+
+### 4. กรองเฉพาะ room ต้องได้รหัส 200 (R301 -> รหัส 1, 5, 9, 10)
+GET {{host}}/bookings?room=R301
+
+### 5. กรองเฉพาะ date ต้องได้รหัส 200 (2026-12-02 -> รหัส 3, 4, 9)
+GET {{host}}/bookings?date=2026-12-02
+
+### 6. ค้นหาจากชื่อผู้จอง ไม่แยกตัวพิมพ์ใหญ่เล็ก ต้องได้รหัส 200 (ปวีณา -> รหัส 2, 7, 9)
+GET {{host}}/bookings/search?q=ปวีณา
+
+### 7. อ่านรายตัว ต้องได้รหัส 200
+GET {{host}}/bookings/3
+
+### 8. สร้างรายการใหม่ ต้องได้รหัส 201 และได้ id = 11
+POST {{host}}/bookings
+Content-Type: application/json
+
+{
+  "room": "R402",
+  "bookedBy": "  สมชาย ใจดี  ",
+  "date": "2026-12-05",
+  "startHour": 13,
+  "hours": 2
+}
+
+### 9. จองให้สิ้นสุดพอดี 20 นาฬิกา (18 + 2) ต้องได้รหัส 201 (ผ่านกฎ startHour + hours <= 20)
+POST {{host}}/bookings
+Content-Type: application/json
+
+{
+  "room": "R401",
+  "bookedBy": "สมหญิง ใจงาม",
+  "date": "2026-12-05",
+  "startHour": 18,
+  "hours": 2
+}
+
+### 10. แอบส่ง id และเขตข้อมูลส่วนเกิน ต้องได้รหัส 201 (POST ตัดเขตข้อมูลส่วนเกินทิ้ง id: 1 ถูกทิ้ง ได้ id = 13)
+POST {{host}}/bookings
+Content-Type: application/json
+
+{
+  "id": 1,
+  "room": "R302",
+  "bookedBy": "ผู้ทดสอบ",
+  "date": "2026-12-06",
+  "startHour": 9,
+  "hours": 1,
+  "isVerified": true
+}
+
+### 11. แก้ไขบางเขตข้อมูล (PATCH) ต้องได้รหัส 200
+PATCH {{host}}/bookings/3
+Content-Type: application/json
+
+{ "startHour": 10, "hours": 2 }
+
+### 12. ลบรายการที่ 11 ต้องได้รหัส 204 และไม่มี Body (รันข้อ 8 ก่อน)
+DELETE {{host}}/bookings/11
+
+### ---------- กรณีผิดพลาด ----------
+
+### E1. ไม่พบรายการ ต้องได้รหัส 404
+GET {{host}}/bookings/99
+
+### E2. id ไม่ใช่ตัวเลข ต้องได้รหัส 400 (มาจาก ParseIntPipe จึงไม่มีอาเรย์ errors)
+GET {{host}}/bookings/abc
+
+### E3. room ไม่อยู่ในรายการ ต้องได้รหัส 400 (errors ระบุ field: 'room')
+GET {{host}}/bookings?room=R999
+
+### E4. date รูปแบบผิด ต้องได้รหัส 400 (errors ระบุ field: 'date')
+GET {{host}}/bookings?date=26-1-1
+
+### E5. date รูปแบบถูกแต่ไม่มีอยู่จริงในปฏิทิน ต้องได้รหัส 400
+GET {{host}}/bookings?date=2026-02-31
+
+### E6. page = 0 ต้องได้รหัส 400 (errors ระบุ field: 'page')
+GET {{host}}/bookings?page=0
+
+### E7. limit เกินเพดาน 50 ต้องได้รหัส 400 (errors ระบุ field: 'limit')
+GET {{host}}/bookings?limit=100
+
+### E8. search ไม่ส่ง q ต้องได้รหัส 400
+GET {{host}}/bookings/search
+
+### E9. search ส่ง q เป็นช่องว่าง ต้องได้รหัส 400 (หลัง trim() เป็นค่าว่าง)
+GET {{host}}/bookings/search?q=%20%20
+
+### E10. สร้างโดยส่งข้อมูลผิดหลายจุด ต้องได้รหัส 400 (room, bookedBy, date, startHour, hours)
+POST {{host}}/bookings
+Content-Type: application/json
+
+{
+  "room": "R999",
+  "bookedBy": "   ",
+  "date": "ไม่ใช่วันที่",
+  "startHour": 5,
+  "hours": 9
+}
+
+### E11. สร้างโดยไม่ส่งข้อมูลบางเขตข้อมูล ต้องได้รหัส 400
+POST {{host}}/bookings
+Content-Type: application/json
+
+{ "room": "R301" }
+
+### E12. สร้างโดยส่งชนิดข้อมูลผิด (startHour เป็นข้อความ, hours เป็นทศนิยม) ต้องได้รหัส 400
+POST {{host}}/bookings
+Content-Type: application/json
+
+{
+  "room": "R301",
+  "bookedBy": "ผิดชนิด",
+  "date": "2026-12-05",
+  "startHour": "เก้าโมง",
+  "hours": 1.5
+}
+
+### E13. สร้างโดย date ไม่มีอยู่จริง (2026-02-31) ต้องได้รหัส 400 (errors ระบุ field: 'date')
+POST {{host}}/bookings
+Content-Type: application/json
+
+{
+  "room": "R301",
+  "bookedBy": "สมชาย ใจดี",
+  "date": "2026-02-31",
+  "startHour": 9,
+  "hours": 1
+}
+
+### E14. สร้างโดย date เดือนไม่มีอยู่จริง (2026-13-01) ต้องได้รหัส 400
+POST {{host}}/bookings
+Content-Type: application/json
+
+{
+  "room": "R301",
+  "bookedBy": "สมชาย ใจดี",
+  "date": "2026-13-01",
+  "startHour": 9,
+  "hours": 1
+}
+
+### E15. กฎข้ามเขตข้อมูล: เวลาสิ้นสุด 18 + 3 = 21 เกิน 20 นาฬิกา ต้องได้รหัส 400 (errors ระบุ field: 'hours')
+POST {{host}}/bookings
+Content-Type: application/json
+
+{
+  "room": "R301",
+  "bookedBy": "สมชาย ใจดี",
+  "date": "2026-12-05",
+  "startHour": 18,
+  "hours": 3
+}
+
+### E16. PATCH ด้วย Body ว่าง {} ต้องได้รหัส 400 (ต้องระบุอย่างน้อย 1 เขตข้อมูล)
+PATCH {{host}}/bookings/3
+Content-Type: application/json
+
+{}
+
+### E17. PATCH พยายามแก้ id ต้องได้รหัส 400 (errors 2 รายการ: พบคีย์ที่ไม่รู้จัก + ต้องระบุอย่างน้อย 1 เขตข้อมูล)
+PATCH {{host}}/bookings/3
+Content-Type: application/json
+
+{ "id": 99 }
+
+### E18. PATCH ด้วยค่าผิดช่วง (hours) ต้องได้รหัส 400
+PATCH {{host}}/bookings/3
+Content-Type: application/json
+
+{ "hours": 10 }
+
+### E19. PATCH พร้อมเขตข้อมูลแปลกปลอม ต้องได้รหัส 400 (.strict() ปฏิเสธ ไม่ตัดทิ้งเงียบ ๆ)
+PATCH {{host}}/bookings/3
+Content-Type: application/json
+
+{ "hours": 2, "role": "admin" }
+
+### E20. PATCH ส่ง startHour + hours รวมเกิน 20 ต้องได้รหัส 400
+PATCH {{host}}/bookings/3
+Content-Type: application/json
+
+{ "startHour": 18, "hours": 3 }
+
+### E21. PATCH เฉพาะ hours แต่ startHour เดิมของรหัส 10 คือ 18 (18 + 4 = 22) ต้องได้รหัส 400 (ตรวจกับข้อมูลเดิมที่ Service)
+PATCH {{host}}/bookings/10
+Content-Type: application/json
+
+{ "hours": 4 }
+
+### E22. PATCH date ไม่มีอยู่จริง ต้องได้รหัส 400
+PATCH {{host}}/bookings/3
+Content-Type: application/json
+
+{ "date": "2026-02-31" }
+
+### E23. PATCH รายการที่ไม่มี ต้องได้รหัส 404
+PATCH {{host}}/bookings/99
+Content-Type: application/json
+
+{ "hours": 2 }
+
+### E24. DELETE รายการที่ไม่มี ต้องได้รหัส 404
+DELETE {{host}}/bookings/99
+
+### E25. DELETE โดย id ไม่ใช่ตัวเลข ต้องได้รหัส 400 (มาจาก ParseIntPipe)
+DELETE {{host}}/bookings/abc
+
+### E26. เรียกโดยไม่ระบุเวอร์ชัน ต้องได้รหัส 404
+GET http://localhost:3000/bookings/3

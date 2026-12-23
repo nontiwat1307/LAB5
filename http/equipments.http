@@ -1,0 +1,223 @@
+@host = http://localhost:3000/v1
+
+# หมายเหตุ: ข้อมูลอยู่ในหน่วยความจำ ควรรีสตาร์ทเซิร์ฟเวอร์ก่อนทดสอบทั้งไฟล์ (id ที่สร้างใหม่จะเริ่มที่ 11)
+# ทุก 400 จาก @Body()/@Query() มีรูปแบบ { statusCode, message, errors: [{ field, message }] }
+
+### ---------- กรณีสำเร็จ ----------
+
+### 1. อ่านรายการหน้าแรก หน้าละ 3 รายการ ต้องได้รหัส 200 (data 3 รายการ, meta = { page: 1, limit: 3, total: 10, totalPages: 4 })
+GET {{host}}/equipments?page=1&limit=3
+
+### 2. ไม่ส่ง page/limit ต้องได้รหัส 200 และใช้ค่าเริ่มต้น (meta.page = 1, meta.limit = 10)
+GET {{host}}/equipments
+
+### 3. กรอง type และ status พร้อมกัน ต้องได้รหัส 200 (laptop ที่ available คือรหัส 6)
+GET {{host}}/equipments?type=laptop&status=available
+
+### 4. กรองเฉพาะ type ต้องได้รหัส 200 (sensor รหัส 3, 7, 10)
+GET {{host}}/equipments?type=sensor
+
+### 5. ค้นหาจากชื่ออุปกรณ์ ไม่แยกตัวพิมพ์ใหญ่เล็ก ต้องได้รหัส 200 (canon -> รหัส 1)
+GET {{host}}/equipments/search?q=CANON
+
+### 6. อ่านรายตัว ต้องได้รหัส 200
+GET {{host}}/equipments/3
+
+### 7. สร้างรายการใหม่ ต้องได้รหัส 201 และได้ id = 11
+POST {{host}}/equipments
+Content-Type: application/json
+
+{
+  "name": "  กล้อง Fujifilm X-T30  ",
+  "type": "camera",
+  "status": "available",
+  "pricePerDay": 450,
+  "year": 2567
+}
+
+### 8. แอบส่ง id และเขตข้อมูลส่วนเกิน ต้องได้รหัส 201 (POST ตัดเขตข้อมูลส่วนเกินทิ้ง id: 1 ถูกทิ้ง ได้ id = 12)
+POST {{host}}/equipments
+Content-Type: application/json
+
+{
+  "id": 1,
+  "name": "โปรเจกเตอร์ ViewSonic",
+  "type": "projector",
+  "status": "available",
+  "pricePerDay": 320,
+  "year": 2568,
+  "isVerified": true
+}
+
+### 9. สร้างอุปกรณ์ที่กำลังซ่อมโดยตั้งราคา 0 ต้องได้รหัส 201 (ผ่านกฎ repair -> pricePerDay = 0)
+POST {{host}}/equipments
+Content-Type: application/json
+
+{
+  "name": "เซนเซอร์ที่ส่งซ่อม",
+  "type": "sensor",
+  "status": "repair",
+  "pricePerDay": 0,
+  "year": 2566
+}
+
+### 10. แก้ไขบางเขตข้อมูล (PATCH) ต้องได้รหัส 200 เขตข้อมูลอื่นคงเดิม
+PATCH {{host}}/equipments/3
+Content-Type: application/json
+
+{ "status": "borrowed", "pricePerDay": 25 }
+
+### 11. PATCH รายการที่ซ่อมอยู่โดยตั้งราคาเป็น 0 ต้องได้รหัส 200 (รหัส 4 สถานะ repair)
+PATCH {{host}}/equipments/4
+Content-Type: application/json
+
+{ "pricePerDay": 0 }
+
+### 12. ลบรายการที่ 11 ต้องได้รหัส 204 และไม่มี Body (รันข้อ 7 ก่อน)
+DELETE {{host}}/equipments/11
+
+### ---------- กรณีผิดพลาด ----------
+
+### E1. ไม่พบรายการ ต้องได้รหัส 404 (ผ่าน ParseIntPipe แล้ว แต่ Service ค้นไม่พบ)
+GET {{host}}/equipments/99
+
+### E2. id ไม่ใช่ตัวเลข ต้องได้รหัส 400 (มาจาก ParseIntPipe จึงไม่มีอาเรย์ errors)
+GET {{host}}/equipments/abc
+
+### E3. type ไม่อยู่ในรายการ ต้องได้รหัส 400 (errors ระบุ field: 'type')
+GET {{host}}/equipments?type=tablet
+
+### E4. status ไม่อยู่ในรายการ ต้องได้รหัส 400 (errors ระบุ field: 'status')
+GET {{host}}/equipments?status=lost
+
+### E5. page = 0 ต้องได้รหัส 400 (errors ระบุ field: 'page')
+GET {{host}}/equipments?page=0
+
+### E6. limit เกินเพดาน 50 ต้องได้รหัส 400 (errors ระบุ field: 'limit')
+GET {{host}}/equipments?limit=100
+
+### E7. page ไม่ใช่ตัวเลข ต้องได้รหัส 400
+GET {{host}}/equipments?page=abc
+
+### E8. search ไม่ส่ง q ต้องได้รหัส 400
+GET {{host}}/equipments/search
+
+### E9. search ส่ง q เป็นช่องว่าง ต้องได้รหัส 400 (หลัง trim() เป็นค่าว่าง)
+GET {{host}}/equipments/search?q=%20%20
+
+### E10. สร้างโดยส่งข้อมูลผิดหลายจุด ต้องได้รหัส 400 (errors หลายรายการ: type, pricePerDay, year)
+POST {{host}}/equipments
+Content-Type: application/json
+
+{
+  "name": "ของทดสอบ",
+  "type": "printer",
+  "status": "available",
+  "pricePerDay": 9999,
+  "year": 2500
+}
+
+### E11. สร้างโดยไม่ส่งข้อมูลบางเขตข้อมูล ต้องได้รหัส 400 (ไม่ส่ง type, status, pricePerDay, year)
+POST {{host}}/equipments
+Content-Type: application/json
+
+{ "name": "ไม่ครบ" }
+
+### E12. สร้างโดยส่งชนิดข้อมูลผิด (pricePerDay เป็นข้อความ, year เป็นทศนิยม) ต้องได้รหัส 400
+POST {{host}}/equipments
+Content-Type: application/json
+
+{
+  "name": "ผิดชนิด",
+  "type": "camera",
+  "status": "available",
+  "pricePerDay": "แพงมาก",
+  "year": 2567.5
+}
+
+### E13. สร้างโดย name ว่างหลัง trim ต้องได้รหัส 400 (errors ระบุ field: 'name')
+POST {{host}}/equipments
+Content-Type: application/json
+
+{
+  "name": "     ",
+  "type": "camera",
+  "status": "available",
+  "pricePerDay": 100,
+  "year": 2567
+}
+
+### E14. กฎข้ามเขตข้อมูล: status = repair แต่ pricePerDay ไม่เป็น 0 ต้องได้รหัส 400 (errors ระบุ field: 'pricePerDay')
+POST {{host}}/equipments
+Content-Type: application/json
+
+{
+  "name": "ซ่อมแต่ตั้งราคา",
+  "type": "laptop",
+  "status": "repair",
+  "pricePerDay": 100,
+  "year": 2567
+}
+
+### E15. PATCH ด้วย Body ว่าง {} ต้องได้รหัส 400 (ต้องระบุอย่างน้อย 1 เขตข้อมูล)
+PATCH {{host}}/equipments/3
+Content-Type: application/json
+
+{}
+
+### E16. PATCH พยายามแก้ id ต้องได้รหัส 400 (errors 2 รายการ: พบคีย์ที่ไม่รู้จัก + ต้องระบุอย่างน้อย 1 เขตข้อมูล)
+PATCH {{host}}/equipments/3
+Content-Type: application/json
+
+{ "id": 99 }
+
+### E17. PATCH พร้อมเขตข้อมูลแปลกปลอม ต้องได้รหัส 400 (.strict() ปฏิเสธ ไม่ตัดทิ้งเงียบ ๆ)
+PATCH {{host}}/equipments/3
+Content-Type: application/json
+
+{ "year": 2567, "role": "admin" }
+
+### E18. PATCH ด้วยค่าผิดช่วง (year) ต้องได้รหัส 400
+PATCH {{host}}/equipments/3
+Content-Type: application/json
+
+{ "year": 2600 }
+
+### E19. PATCH ตั้ง status = repair พร้อมราคาไม่เป็น 0 ต้องได้รหัส 400
+PATCH {{host}}/equipments/3
+Content-Type: application/json
+
+{ "status": "repair", "pricePerDay": 50 }
+
+### E20. PATCH เฉพาะ status = repair แต่ราคาเดิมของรหัส 1 คือ 250 ต้องได้รหัส 400 (ตรวจกับข้อมูลเดิมที่ Service)
+PATCH {{host}}/equipments/1
+Content-Type: application/json
+
+{ "status": "repair" }
+
+### E21. PATCH ราคาของอุปกรณ์ที่ซ่อมอยู่ (รหัส 9 status repair) ให้ไม่เป็น 0 ต้องได้รหัส 400
+PATCH {{host}}/equipments/9
+Content-Type: application/json
+
+{ "pricePerDay": 100 }
+
+### E22. PATCH รายการที่ไม่มี ต้องได้รหัส 404
+PATCH {{host}}/equipments/99
+Content-Type: application/json
+
+{ "status": "borrowed" }
+
+### E23. PATCH โดย id ไม่ใช่ตัวเลข ต้องได้รหัส 400 (มาจาก ParseIntPipe)
+PATCH {{host}}/equipments/abc
+Content-Type: application/json
+
+{ "status": "borrowed" }
+
+### E24. DELETE รายการที่ไม่มี ต้องได้รหัส 404
+DELETE {{host}}/equipments/99
+
+### E25. DELETE โดย id ไม่ใช่ตัวเลข ต้องได้รหัส 400 (มาจาก ParseIntPipe)
+DELETE {{host}}/equipments/abc
+
+### E26. เรียกโดยไม่ระบุเวอร์ชัน ต้องได้รหัส 404
+GET http://localhost:3000/equipments/3

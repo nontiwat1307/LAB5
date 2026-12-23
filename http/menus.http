@@ -1,0 +1,372 @@
+@host = http://localhost:3000/v1
+
+# ใบงานที่ 4 ตอนที่ 7 (โจทย์ที่ 2 menus): API Contract + หลักฐานการทดสอบกับฐานข้อมูล MySQL จริง
+#
+# เตรียมก่อนส่งคำขอ (ทำครั้งเดียว)
+#   npx prisma migrate deploy   สร้างตารางและเพิ่มคอลัมน์ sku ตามไฟล์ Migration
+#   npx prisma db seed          ใส่ข้อมูลตั้งต้น 10 รายการ (id 1-10, sku MN-0001 ถึง MN-0010)
+#   npm run start:dev
+#
+# ไฟล์นี้สั่งซ้ำได้: รายการที่สร้างใหม่ใช้ sku จากเวลาปัจจุบัน และถูกลบก่อนจบไฟล์
+# id ที่ฐานข้อมูลออกให้ไม่คงที่ จึงอ้าง id จากคำตอบของ POST ด้วย {{createMenu.response.body.$.id}}
+# ควรสั่งทั้งไฟล์จากบนลงล่างตามลำดับ ถ้าข้อมูลเพี้ยนให้ลบแล้วสั่ง seed ใหม่ (npx prisma migrate reset แล้ว npx prisma db seed)
+#
+# ทุก 400 จาก Body, Query และ :id มีรูปแบบ { statusCode, message, errors: [{ field, message }] }
+# ทุก 409 มีรูปแบบ { statusCode, message, errors: [{ field, message }] }
+# ทุก 404 มี statusCode และ message
+
+### ---------- กรณีสำเร็จ ----------
+
+### 1. อ่านรายการหน้าแรก หน้าละ 3 รายการ ต้องได้รหัส 200 (meta = { page: 1, limit: 3, total: 10, totalPages: 4 })
+GET {{host}}/menus?page=1&limit=3
+
+### 2. ไม่ส่ง page/limit ต้องได้รหัส 200 และใช้ค่าเริ่มต้น (meta.page = 1, meta.limit = 10)
+GET {{host}}/menus
+
+### 3. กรองเฉพาะ category ต้องได้รหัส 200 (drink -> รหัส 5, 6 และ meta.total = 2)
+GET {{host}}/menus?category=drink
+
+### 4. กรอง category และ maxPrice พร้อมกัน ต้องได้รหัส 200 (drink ราคาไม่เกิน 30 -> รหัส 5)
+GET {{host}}/menus?category=drink&maxPrice=30
+
+### 5. กรอง shop และ maxPrice พร้อมกัน ต้องได้รหัส 200 (ร้านป้าแดง ราคาไม่เกิน 50 -> รหัส 3, 9)
+GET {{host}}/menus?shop=ร้านป้าแดง&maxPrice=50
+
+### 6. maxPrice = 0 เป็นค่าที่ใช้ได้ ต้องได้รหัส 200 (ไม่มีเมนูราคา 0 จึงได้ data ว่าง)
+GET {{host}}/menus?maxPrice=0
+
+### 7. maxPrice ว่าง (?maxPrice=) ต้องได้รหัส 200 และถูกมองว่าไม่ส่งมา (ไม่กลายเป็น 0)
+GET {{host}}/menus?maxPrice=
+
+### 8. หน้าที่เกินจำนวนหน้าทั้งหมด ต้องได้รหัส 200 และ data ว่าง (meta.total = 10, meta.totalPages = 4)
+GET {{host}}/menus?page=9&limit=3
+
+### 9. ค้นหาจากชื่ออาหารและชื่อร้าน ต้องได้รหัส 200 (ค้นชื่อร้าน "น้ำใส" -> รหัส 5, 6)
+GET {{host}}/menus/search?q=น้ำใส
+
+### 10. ค้นหาจากชื่ออาหาร ต้องได้รหัส 200 (ข้าว -> รหัส 1, 2, 8)
+GET {{host}}/menus/search?q=ข้าว
+
+### 11. อ่านรายตัว ต้องได้รหัส 200 (ได้ sku = MN-0004 และ price เป็นตัวเลข 70)
+GET {{host}}/menus/4
+
+### 12. สร้างรายการใหม่ ต้องได้รหัส 201 (ได้ id และ createdAt จากฐานข้อมูล, name ถูก trim, price เป็นตัวเลข)
+# @name createMenu
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "name": "  ข้าวผัดปู  ",
+  "shop": "ร้านลุงชัย",
+  "category": "rice",
+  "price": 80,
+  "spicyLevel": 1,
+  "sku": "T{{$timestamp}}"
+}
+
+### 13. อ่านรายการที่เพิ่งสร้างกลับด้วย id จากคำตอบ ต้องได้รหัส 200 (ทดสอบการคงอยู่: สั่งหยุดแล้วเริ่ม NestJS ใหม่ก่อนส่งข้อนี้ ผลต้องเหมือนเดิม)
+GET {{host}}/menus/{{createMenu.response.body.$.id}}
+
+### 14. แอบส่ง id และเขตข้อมูลส่วนเกิน ต้องได้รหัส 201 (POST ตัดเขตข้อมูลส่วนเกินทิ้ง id: 1 ถูกทิ้ง ได้ id ใหม่ที่ฐานข้อมูลออกให้)
+# @name createExtra
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "id": 1,
+  "name": "ผัดซีอิ๊วหมู",
+  "shop": "ร้านลุงชัย",
+  "category": "noodle",
+  "price": 60,
+  "spicyLevel": 0,
+  "sku": "E{{$timestamp}}",
+  "isVerified": true
+}
+
+### 15. สร้างเครื่องดื่มที่ spicyLevel = 0 ต้องได้รหัส 201 (ผ่านกฎ drink -> spicyLevel = 0)
+# @name createDrink
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "name": "ชามะนาว",
+  "shop": "ร้านน้ำใส",
+  "category": "drink",
+  "price": 30,
+  "spicyLevel": 0,
+  "sku": "D{{$timestamp}}"
+}
+
+### 16. แก้ไขบางเขตข้อมูล (PATCH) ต้องได้รหัส 200 (price เปลี่ยนเป็น 90 ส่วนเขตข้อมูลอื่นคงค่าเดิม)
+PATCH {{host}}/menus/{{createMenu.response.body.$.id}}
+Content-Type: application/json
+
+{ "price": 90 }
+
+### 17. แก้ไข sku เป็นค่าใหม่ที่ไม่ซ้ำ ต้องได้รหัส 200
+PATCH {{host}}/menus/{{createMenu.response.body.$.id}}
+Content-Type: application/json
+
+{ "sku": "U{{$timestamp}}" }
+
+### ---------- ค่าซ้ำ (409) ----------
+
+### C1. สร้างโดยใช้ sku ที่ซ้ำกับข้อมูลตั้งต้น (MN-0001) ต้องได้รหัส 409 (errors ระบุ field: 'sku')
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "name": "เมนูซ้ำรหัส",
+  "shop": "ร้านลุงชัย",
+  "category": "rice",
+  "price": 50,
+  "spicyLevel": 0,
+  "sku": "MN-0001"
+}
+
+### C2. สร้างโดยใช้ sku ที่ซ้ำกับรายการที่เพิ่งสร้างในข้อ 15 ต้องได้รหัส 409 (errors ระบุ field: 'sku')
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "name": "เมนูซ้ำรหัสอีกครั้ง",
+  "shop": "ร้านน้ำใส",
+  "category": "drink",
+  "price": 30,
+  "spicyLevel": 0,
+  "sku": "{{createDrink.response.body.$.sku}}"
+}
+
+### C3. PATCH เปลี่ยน sku ไปซ้ำกับรายการอื่น (MN-0002) ต้องได้รหัส 409 (errors ระบุ field: 'sku')
+PATCH {{host}}/menus/{{createMenu.response.body.$.id}}
+Content-Type: application/json
+
+{ "sku": "MN-0002" }
+
+### C4. PATCH ส่ง sku เดิมของตนเอง ต้องได้รหัส 200 (ไม่นับว่าซ้ำกับตัวเอง)
+PATCH {{host}}/menus/{{createDrink.response.body.$.id}}
+Content-Type: application/json
+
+{ "sku": "{{createDrink.response.body.$.sku}}" }
+
+### ---------- ลบรายการที่สร้างระหว่างทดสอบ ----------
+
+### 18. ลบรายการจากข้อ 12 ต้องได้รหัส 204 และไม่มี Body
+DELETE {{host}}/menus/{{createMenu.response.body.$.id}}
+
+### 19. อ่านรายการที่เพิ่งลบ ต้องได้รหัส 404 (ยืนยันว่าลบสำเร็จ)
+GET {{host}}/menus/{{createMenu.response.body.$.id}}
+
+### 20. ลบรายการจากข้อ 14 ต้องได้รหัส 204
+DELETE {{host}}/menus/{{createExtra.response.body.$.id}}
+
+### 21. ลบรายการจากข้อ 15 ต้องได้รหัส 204
+DELETE {{host}}/menus/{{createDrink.response.body.$.id}}
+
+### 22. อ่านรายการรวมหลังลบ ต้องได้รหัส 200 (meta.total กลับมาเป็น 10)
+GET {{host}}/menus?limit=3
+
+### ---------- กรณีผิดพลาด ----------
+
+### E1. ไม่พบรายการ ต้องได้รหัส 404 (id ที่ใหญ่ที่สุดของชนิด INT ซึ่งไม่มีวันถูกออกให้)
+GET {{host}}/menus/2147483647
+
+### E2. id ไม่ใช่ตัวเลข ต้องได้รหัส 400 (errors ระบุ field: 'id')
+GET {{host}}/menus/abc
+
+### E3. id เป็นทศนิยม ต้องได้รหัส 400 (errors ระบุ field: 'id')
+GET {{host}}/menus/1.5
+
+### E4. id เกินช่วงของชนิด INT ต้องได้รหัส 400 (errors ระบุ field: 'id')
+GET {{host}}/menus/99999999999
+
+### E5. id ติดลบ รูปแบบถูกต้องแต่ไม่มีในตาราง ต้องได้รหัส 404
+GET {{host}}/menus/-1
+
+### E6. category ไม่อยู่ในรายการ ต้องได้รหัส 400 (errors ระบุ field: 'category')
+GET {{host}}/menus?category=pizza
+
+### E7. maxPrice ไม่ใช่ตัวเลข ต้องได้รหัส 400 (errors ระบุ field: 'maxPrice')
+GET {{host}}/menus?maxPrice=abc
+
+### E8. maxPrice ติดลบ ต้องได้รหัส 400
+GET {{host}}/menus?maxPrice=-5
+
+### E9. maxPrice เป็นทศนิยม ต้องได้รหัส 400
+GET {{host}}/menus?maxPrice=50.5
+
+### E10. page = 0 ต้องได้รหัส 400 (errors ระบุ field: 'page')
+GET {{host}}/menus?page=0
+
+### E11. limit เกินเพดาน 50 ต้องได้รหัส 400 (errors ระบุ field: 'limit')
+GET {{host}}/menus?limit=100
+
+### E12. search ไม่ส่ง q ต้องได้รหัส 400
+GET {{host}}/menus/search
+
+### E13. search ส่ง q เป็นช่องว่าง ต้องได้รหัส 400 (หลัง trim() เป็นค่าว่าง)
+GET {{host}}/menus/search?q=%20%20
+
+### E14. สร้างโดยส่งข้อมูลผิดหลายจุด ต้องได้รหัส 400 (name, shop ว่าง, category ผิด, price ต่ำเกิน, spicyLevel เกิน, ไม่มี sku)
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "name": "",
+  "shop": "",
+  "category": "pizza",
+  "price": 5,
+  "spicyLevel": 9
+}
+
+### E15. สร้างโดยไม่ส่งข้อมูลบางเขตข้อมูล ต้องได้รหัส 400
+POST {{host}}/menus
+Content-Type: application/json
+
+{ "name": "ไม่ครบ" }
+
+### E16. สร้างโดยไม่ส่ง sku ทั้งที่เขตข้อมูลอื่นถูกต้อง ต้องได้รหัส 400 (errors ระบุ field: 'sku')
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "name": "ไม่มีรหัส",
+  "shop": "ร้านลุงชัย",
+  "category": "rice",
+  "price": 50,
+  "spicyLevel": 0
+}
+
+### E17. sku เป็นข้อความว่าง (ช่องว่างล้วน) ต้องได้รหัส 400 (errors ระบุ field: 'sku')
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "name": "รหัสว่าง",
+  "shop": "ร้านลุงชัย",
+  "category": "rice",
+  "price": 50,
+  "spicyLevel": 0,
+  "sku": "   "
+}
+
+### E18. sku ยาวเกิน 20 อักขระ ต้องได้รหัส 400 (errors ระบุ field: 'sku')
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "name": "รหัสยาวเกิน",
+  "shop": "ร้านลุงชัย",
+  "category": "rice",
+  "price": 50,
+  "spicyLevel": 0,
+  "sku": "ABCDEFGHIJKLMNOPQRSTU"
+}
+
+### E19. สร้างโดยส่งชนิดข้อมูลผิด (price เป็นข้อความ, spicyLevel เป็นทศนิยม) ต้องได้รหัส 400
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "name": "ผิดชนิด",
+  "shop": "ร้านลุงชัย",
+  "category": "rice",
+  "price": "แพงมาก",
+  "spicyLevel": 1.5,
+  "sku": "BAD-TYPE"
+}
+
+### E20. กฎข้ามเขตข้อมูล: category = drink แต่ spicyLevel ไม่เป็น 0 ต้องได้รหัส 400 (errors ระบุ field: 'spicyLevel')
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "name": "ชาไทยเผ็ด",
+  "shop": "ร้านน้ำใส",
+  "category": "drink",
+  "price": 30,
+  "spicyLevel": 2,
+  "sku": "BAD-DRINK"
+}
+
+### E21. กฎข้ามเขตข้อมูล: category = dessert แต่ spicyLevel ไม่เป็น 0 ต้องได้รหัส 400
+POST {{host}}/menus
+Content-Type: application/json
+
+{
+  "name": "ไอศกรีมเผ็ด",
+  "shop": "ร้านหวานเย็น",
+  "category": "dessert",
+  "price": 40,
+  "spicyLevel": 1,
+  "sku": "BAD-DESSERT"
+}
+
+### E22. PATCH ด้วย Body ว่าง {} ต้องได้รหัส 400 (ต้องระบุอย่างน้อย 1 เขตข้อมูล)
+PATCH {{host}}/menus/4
+Content-Type: application/json
+
+{}
+
+### E23. PATCH พยายามแก้ id ต้องได้รหัส 400 (errors 2 รายการ: พบคีย์ที่ไม่รู้จัก + ต้องระบุอย่างน้อย 1 เขตข้อมูล)
+PATCH {{host}}/menus/4
+Content-Type: application/json
+
+{ "id": 99 }
+
+### E24. PATCH ด้วยค่าผิดช่วง (price) ต้องได้รหัส 400
+PATCH {{host}}/menus/4
+Content-Type: application/json
+
+{ "price": 9999 }
+
+### E25. PATCH ตั้ง category = dessert พร้อม spicyLevel ไม่เป็น 0 ต้องได้รหัส 400
+PATCH {{host}}/menus/4
+Content-Type: application/json
+
+{ "category": "dessert", "spicyLevel": 3 }
+
+### E26. PATCH เฉพาะ category = dessert แต่ spicyLevel เดิมของรหัส 1 คือ 3 ต้องได้รหัส 400 (ตรวจกับแถวเดิมในฐานข้อมูลที่ Service)
+PATCH {{host}}/menus/1
+Content-Type: application/json
+
+{ "category": "dessert" }
+
+### E27. PATCH spicyLevel ของเครื่องดื่ม (รหัส 5 drink) ให้ไม่เป็น 0 ต้องได้รหัส 400
+PATCH {{host}}/menus/5
+Content-Type: application/json
+
+{ "spicyLevel": 3 }
+
+### E28. PATCH sku เป็นช่องว่างล้วน ต้องได้รหัส 400 (errors ระบุ field: 'sku')
+PATCH {{host}}/menus/4
+Content-Type: application/json
+
+{ "sku": "   " }
+
+### E29. PATCH รายการที่ไม่มี ต้องได้รหัส 404 (ไม่ใช่ 500)
+PATCH {{host}}/menus/2147483647
+Content-Type: application/json
+
+{ "price": 50 }
+
+### E30. DELETE รายการที่ไม่มี ต้องได้รหัส 404
+DELETE {{host}}/menus/2147483647
+
+### E31. DELETE โดย id ไม่ใช่ตัวเลข ต้องได้รหัส 400 (errors ระบุ field: 'id')
+DELETE {{host}}/menus/abc
+
+### E32. PATCH โดย id ไม่ใช่ตัวเลข ต้องได้รหัส 400 (errors ระบุ field: 'id')
+PATCH {{host}}/menus/abc
+Content-Type: application/json
+
+{ "price": 50 }
+
+### E33. search ด้วยเครื่องหมาย % ต้องได้รหัส 200 และ data ว่าง (ค้นหาตามตัวอักษร ไม่ใช่ตัวแทนอักขระ)
+GET {{host}}/menus/search?q=%25
+
+### E34. search ด้วยข้อความที่หน้าตาเป็นคำสั่ง SQL ต้องได้รหัส 200 และ data ว่าง (ส่งเป็นพารามิเตอร์ ไม่ถูกตีความเป็น SQL)
+GET {{host}}/menus/search?q=' OR '1'='1
+
+### E35. เรียกโดยไม่ระบุเวอร์ชัน ต้องได้รหัส 404
+GET http://localhost:3000/menus/4

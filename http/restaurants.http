@@ -1,0 +1,69 @@
+```http
+@baseUrl = http://localhost:3000/v1/restaurants
+
+### หน้าแรก
+GET {{baseUrl}}?page=1&limit=20
+
+### คัดกรองตามจังหวัด
+GET {{baseUrl}}?province=เชียงใหม่&page=1&limit=20
+
+### คัดกรองตามประเภทอาหาร
+GET {{baseUrl}}?foodType=Seafood&page=1&limit=20
+
+### คัดกรองสองเงื่อนไขพร้อมกัน
+GET {{baseUrl}}?province=ภูเก็ต&foodType=Seafood&page=1&limit=20
+
+### ค้นด้วยชื่อขึ้นต้น
+GET {{baseUrl}}?q=ครัว&page=1&limit=20
+
+### เฉพาะร้านที่เคยได้รางวัล
+GET {{baseUrl}}?michelinOnly=true&page=1&limit=20
+
+### ร้านหนึ่งแห่งพร้อมพื้นที่สามชั้น
+GET {{baseUrl}}/1
+
+### ดูรายละเอียดร้านอาหาร ID 1 (ทดสอบเพิ่มเติม)
+GET {{baseUrl}}/1
+
+### หน้าที่เกินจำนวนหน้าทั้งหมด
+GET {{baseUrl}}?page=99999&limit=20
+
+### เกินจำนวนสูงสุดต่อหน้า (คาด 400)
+GET {{baseUrl}}?page=1&limit=5000
+
+### จังหวัดที่ไม่มีอยู่ (คาด data ว่าง)
+GET {{baseUrl}}?province=ไม่มีจังหวัดนี้&page=1&limit=20
+
+### michelinOnly ไม่ถูกต้อง (คาด 400)
+GET {{baseUrl}}?michelinOnly=yes&page=1&limit=20
+
+### รหัสร้านที่ไม่มีอยู่ (คาด 404)
+GET {{baseUrl}}/999999
+
+### รหัสไม่ใช่จำนวนเต็ม (คาด 400)
+GET {{baseUrl}}/abc
+
+### ค้นด้วย SQL โดยตรง
+GET {{baseUrl}}/search-raw?q=ครัว
+
+### ค้นด้วย Prisma ORM
+GET {{baseUrl}}/search-orm?q=ครัว
+
+### เฉพาะร้านที่มี Instagram (โจทย์ 6.5)
+GET {{baseUrl}}?hasInstagram=true&page=1&limit=20
+
+### ร้านที่เคยได้ Michelin (โจทย์ 6.4)
+GET {{baseUrl}}/michelin
+
+### ร้านในภาคเหนือ (โจทย์ 6.2)
+GET http://localhost:3000/v1/regions/ภาคเหนือ/restaurants
+
+### ร้านในภาคเหนือที่เป็น Seafood
+GET http://localhost:3000/v1/regions/ภาคเหนือ/restaurants?foodType=Seafood
+
+### สรุปจำนวนร้านตามจังหวัด (โจทย์ 6.3)
+GET http://localhost:3000/v1/provinces/summary
+
+### ลบจังหวัดที่ยังมีอำเภออ้างถึง (คาด 409)
+DELETE http://localhost:3000/v1/provinces/1
+```
